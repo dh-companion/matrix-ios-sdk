@@ -369,6 +369,14 @@ class MXCryptoV2: NSObject, MXCrypto {
             await keyVerification.handleDeviceEvent(event)
             restoreBackupIfPossible(event: event)
             await decryptor.handlePossibleRoomKeyEvent(event)
+
+            await MainActor.run {
+                NotificationCenter.default.post(
+                    name: .mxSessionOnToDeviceEvent,
+                    object: session,
+                    userInfo: [kMXSessionNotificationEventKey: event]
+                )
+            }
         }
         
         if backupEngine?.enabled == true && backupEngine?.hasKeysToBackup() == true {
@@ -596,7 +604,35 @@ class MXCryptoV2: NSObject, MXCrypto {
             }
         }
     }
-    
+
+    // MARK: - To-device
+
+    public func sendEncryptedToDeviceEvent(
+        ofType eventType: String,
+        content: [AnyHashable: Any],
+        toUser userId: String,
+        success: (() -> Void)?,
+        failure: ((Swift.Error) -> Void)?
+    ) {
+        log.debug("->")
+
+        Task {
+            do {
+                try await machine.sendEncryptedToDevice(userId: userId, eventType: eventType, content: content)
+
+                await MainActor.run {
+                    log.debug("Sent encrypted to-device event")
+                    success?()
+                }
+            } catch {
+                await MainActor.run {
+                    log.error("Failed sending encrypted to-device event", context: error)
+                    failure?(error)
+                }
+            }
+        }
+    }
+
     // MARK: - Key sharing
     
     public func reRequestRoomKey(for event: MXEvent) {

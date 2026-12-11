@@ -332,6 +332,26 @@ extern NSString *const MXDeviceListDidUpdateUsersDevicesNotification;
                success:(nullable void (^)(NSUInteger total, NSUInteger imported))success
                failure:(nullable void (^)(NSError *error))failure;
 
+#pragma mark - To-device
+
+/**
+ Encrypt an event with Olm and send it to all devices of a user.
+
+ Decrypted to-device events are posted with `kMXSessionOnToDeviceEventNotification`.
+
+ @param eventType the type of the event before encryption.
+ @param content the content of the event before encryption.
+ @param userId the user whose devices receive the event.
+ @param success A block object called when the operation succeeds.
+ @param failure A block object called when the operation fails.
+ */
+- (void)sendEncryptedToDeviceEventOfType:(NSString*)eventType
+                                 content:(NSDictionary*)content
+                                  toUser:(NSString*)userId
+                                 success:(nullable void (^)(void))success
+                                 failure:(nullable void (^)(NSError *error))failure
+NS_SWIFT_NAME(sendEncryptedToDeviceEvent(ofType:content:toUser:success:failure:));
+
 #pragma mark - Key sharing
 
 /**

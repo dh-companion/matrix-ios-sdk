@@ -48,6 +48,7 @@ class MXCryptoMachine {
         case missingVerification
         case cannotExportKeys
         case cannotImportKeys
+        case noDevicesToEncryptFor
     }
     
     private let machine: OlmMachine
@@ -501,7 +502,60 @@ extension MXCryptoMachine: MXCryptoRoomEventEncrypting {
             log.error("Cannot discard room key", context: error)
         }
     }
-    
+
+    func sendEncryptedToDevice(userId: String, eventType: String, content: [AnyHashable: Any]) async throws {
+        guard let content = MXTools.serialiseJSONObject(content) else {
+            throw Error.cannotSerialize
+        }
+
+        try await downloadKeysIfNecessary(users: [userId])
+
+        try await sessionsQueue.sync { [weak self] in
+            try await self?.getMissingSessions(users: [userId])
+        }
+
+        var messages = [String: Any]()
+        var encryptedEventType: String?
+        for device in devices(userId: userId) {
+            do {
+                guard
+                    let request = try machine.createEncryptedToDeviceRequest(
+                        userId: userId,
+                        deviceId: device.deviceId,
+                        eventType: eventType,
+                        content: content,
+                        shareStrategy: .allDevices
+                    ),
+                    case .toDevice(_, let requestEventType, let body) = request,
+                    let json = MXTools.deserialiseJSONString(body) as? [String: [String: Any]],
+                    let message = json[userId]?[device.deviceId]
+                else {
+                    continue
+                }
+
+                messages[device.deviceId] = message
+                encryptedEventType = requestEventType
+            } catch {
+                log.error("Cannot encrypt to-device event for a device", context: [
+                    "device_id": device.deviceId,
+                    "error": error
+                ])
+            }
+        }
+
+        guard
+            let encryptedEventType,
+            let body = MXTools.serialiseJSONObject([userId: messages])
+        else {
+            throw Error.noDevicesToEncryptFor
+        }
+
+        log.debug("Sending encrypted to-device event to \(messages.count) device(s)")
+        try await requests.sendToDevice(
+            request: .init(eventType: encryptedEventType, body: body, addMessageId: true)
+        )
+    }
+
     // MARK: - Private
     
     private func getMissingSessions(users: [String]) async throws {
